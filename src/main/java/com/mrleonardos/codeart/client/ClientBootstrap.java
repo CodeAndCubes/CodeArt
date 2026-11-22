@@ -11,7 +11,6 @@ import com.mrleonardos.codeart.client.render.TileEntityArtCanvasRenderer;
 import com.mrleonardos.codeart.common.ArtBridge;
 import com.mrleonardos.codeart.common.ClientArtSink;
 import com.mrleonardos.codeart.common.SideBootstrap;
-import com.mrleonardos.codeart.network.ImageUnavailableReason;
 import com.mrleonardos.codeart.platform.world.ArtItems;
 import com.mrleonardos.codeart.platform.world.TileEntityArtCanvas;
 import com.mrleonardos.codecore.api.CodeApi;
@@ -76,16 +75,6 @@ public final class ClientBootstrap implements SideBootstrap {
         @Override
         public void artRemoved(String name) {
             ClientArtState.handleArtRemoved(name);
-        }
-
-        @Override
-        public void imageChunk(String sha256, int chunkIndex, int chunkCount, byte[] payload) {
-            ClientArtState.handleImageChunk(sha256, chunkIndex, chunkCount, payload);
-        }
-
-        @Override
-        public void imageUnavailable(String sha256, ImageUnavailableReason reason) {
-            ClientArtState.handleImageUnavailable(sha256, reason);
         }
 
         @Override

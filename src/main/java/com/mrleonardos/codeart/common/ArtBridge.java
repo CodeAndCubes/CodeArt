@@ -12,16 +12,10 @@ public final class ArtBridge {
 
     private static ClientArtSink client;
 
-    private static ServerArtSink server;
-
     private ArtBridge() {}
 
     public static void client(ClientArtSink sink) {
         client = sink;
-    }
-
-    public static void server(ServerArtSink sink) {
-        server = sink;
     }
 
     /** Клиентская половина или {@code null}, если её в этой сборке нет. */
@@ -29,8 +23,4 @@ public final class ArtBridge {
         return client;
     }
 
-    /** Серверная половина или {@code null}, если она ещё не поднята. */
-    public static ServerArtSink server() {
-        return server;
-    }
 }

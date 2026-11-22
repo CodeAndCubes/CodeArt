@@ -8,10 +8,9 @@ import com.mrleonardos.codeart.CodeArtMod;
 import com.mrleonardos.codeart.api.ArtApi;
 import com.mrleonardos.codeart.api.ArtDefinition;
 import com.mrleonardos.codeart.api.ArtStore;
-import com.mrleonardos.codeart.common.ArtBridge;
 import com.mrleonardos.codeart.internal.ArtBootstrap;
 import com.mrleonardos.codeart.internal.ArtSettings;
-import com.mrleonardos.codeart.internal.ArtTransfers;
+import com.mrleonardos.codeart.internal.ArtStoreAssetSource;
 import com.mrleonardos.codeart.internal.store.ArtStoreEvents;
 import com.mrleonardos.codeart.network.ArtPackets;
 import com.mrleonardos.codecore.api.CodeApi;
@@ -22,7 +21,6 @@ import com.mrleonardos.codecore.platform.PlayerRefs;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent;
-import cpw.mods.fml.common.gameevent.TickEvent;
 
 /**
  * Серверная половина: хранилище артов, перекачка байтов и события.
@@ -40,13 +38,7 @@ public final class ArtServer {
     private ConfigFile<ArtSettings> settingsFile;
     private ArtStore store;
 
-    private final ArtTransfers transfers = new ArtTransfers(
-        () -> store,
-        this::settings,
-        ArtPackets.channel(),
-        () -> CodeApi.players()
-            .online(),
-        CodeApi.scheduler());
+    private final ArtStoreAssetSource assets = new ArtStoreAssetSource(() -> store);
 
     /** Действующие настройки или заводские, пока файл не открыт. */
     private ArtSettings settings() {
@@ -61,7 +53,6 @@ public final class ArtServer {
     public void init() {
         settingsFile = CodeApi.configs()
             .open(ArtSettings.spec());
-        ArtBridge.server(this::requestImage);
         CodeApi.commands()
             .register(new ArtCommands(() -> store, this::settings).root());
         FMLCommonHandler.instance()
@@ -90,21 +81,16 @@ public final class ArtServer {
         }
         if (store != null) {
             store.start();
+            publishAssets();
         }
     }
 
     public void serverStopping() {
-        transfers.clear();
+        CodeApi.assets()
+            .withdraw(ArtStoreAssetSource.NAMESPACE);
         if (store != null) {
             store.stop();
             store = null;
-        }
-    }
-
-    @SubscribeEvent
-    public void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase == TickEvent.Phase.END) {
-            transfers.tick();
         }
     }
 
@@ -119,19 +105,10 @@ public final class ArtServer {
         }
     }
 
-    @SubscribeEvent
-    public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
-        transfers.forget(event.player.getUniqueID());
-    }
-
     private ArtStore assembleStore() {
         return ArtBootstrap
             .assemble(CodeApi.configs(), this::settings, CodeApi.scheduler(), broadcastEvents(), CodeArtMod.LOG)
             .orElse(null);
-    }
-
-    private void requestImage(PlayerRef player, String sha256) {
-        transfers.request(player, sha256);
     }
 
     private ArtStoreEvents broadcastEvents() {
@@ -139,18 +116,26 @@ public final class ArtServer {
 
             @Override
             public void registryReplaced() {
+                publishAssets();
                 ArtPackets.broadcastManifest(store);
             }
 
             @Override
             public void artAdded(ArtDefinition definition) {
+                publishAssets();
                 ArtPackets.broadcastAdded(definition);
             }
 
             @Override
             public void artRemoved(String name) {
                 ArtPackets.broadcastRemoved(name);
+                publishAssets();
             }
         };
+    }
+
+    private void publishAssets() {
+        CodeApi.assets()
+            .publish(ArtStoreAssetSource.NAMESPACE, assets);
     }
 }

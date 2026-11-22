@@ -3,7 +3,6 @@ package com.mrleonardos.codeart.common;
 import java.util.List;
 
 import com.mrleonardos.codeart.api.ArtDefinition;
-import com.mrleonardos.codeart.network.ImageUnavailableReason;
 
 /**
  * То, что приходящие пакеты делают на клиенте.
@@ -23,12 +22,6 @@ public interface ClientArtSink {
 
     /** Арт снят с сервера. */
     void artRemoved(String name);
-
-    /** Очередной кусок картинки: строго по порядку от нуля. */
-    void imageChunk(String sha256, int chunkIndex, int chunkCount, byte[] payload);
-
-    /** Сервер отказался слать картинку. */
-    void imageUnavailable(String sha256, ImageUnavailableReason reason);
 
     /** Определения для творческой вкладки: всё, что клиент знает на этот момент. */
     List<ArtDefinition> creativeArts();

@@ -1,6 +1,5 @@
 package com.mrleonardos.codeart.network;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -15,7 +14,6 @@ import com.mrleonardos.codeart.api.ArtDefinition;
 import com.mrleonardos.codeart.api.ArtFormat;
 import com.mrleonardos.codeart.api.Hashes;
 import com.mrleonardos.codeart.network.s2c.ArtUpdatePacket;
-import com.mrleonardos.codeart.network.s2c.ImageChunkPacket;
 import com.mrleonardos.codeart.network.s2c.ManifestPacket;
 import com.mrleonardos.codecore.api.net.ArrayBuffer;
 import com.mrleonardos.codecore.api.net.MalformedPacketException;
@@ -28,33 +26,6 @@ import com.mrleonardos.codecore.api.net.Packet;
 class ArtPacketsTest {
 
     private static final String HASH = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
-    @Test
-    void theImageChunkSurvivesTheRoundTrip() {
-        byte[] payload = new byte[1024];
-        for (int i = 0; i < payload.length; i++) {
-            payload[i] = (byte) i;
-        }
-        ImageChunkPacket read = roundTrip(new ImageChunkPacket(HASH, 3, 7, payload), new ImageChunkPacket());
-
-        assertEquals(HASH, read.sha256());
-        assertEquals(3, read.chunkIndex());
-        assertEquals(7, read.chunkCount());
-        assertArrayEquals(payload, read.payload());
-    }
-
-    @Test
-    void aChunkIndexOutsideItsCountIsRejected() {
-        ArrayBuffer buffer = new ArrayBuffer();
-        buffer.writeBytes(Hashes.fromHex(HASH));
-        buffer.writeInt(9);
-        buffer.writeInt(7);
-        buffer.writeInt(0);
-        buffer.writeBytes(new byte[0]);
-
-        ImageChunkPacket read = new ImageChunkPacket();
-        assertThrows(MalformedPacketException.class, () -> read.read(buffer));
-    }
 
     @Test
     void theManifestSurvivesTheRoundTrip() {

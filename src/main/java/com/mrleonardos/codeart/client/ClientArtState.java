@@ -2,8 +2,11 @@ package com.mrleonardos.codeart.client;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
@@ -16,6 +19,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 
@@ -27,9 +32,10 @@ import com.mrleonardos.codeart.ArtConstants;
 import com.mrleonardos.codeart.api.ArtDefinition;
 import com.mrleonardos.codeart.api.ArtRegistry;
 import com.mrleonardos.codeart.api.Hashes;
-import com.mrleonardos.codeart.network.ArtPackets;
-import com.mrleonardos.codeart.network.ImageUnavailableReason;
-import com.mrleonardos.codeart.network.c2s.RequestImagePacket;
+import com.mrleonardos.codecore.api.CodeApi;
+import com.mrleonardos.codecore.api.asset.AssetFailure;
+import com.mrleonardos.codecore.api.client.ClientApi;
+import com.mrleonardos.codecore.api.client.asset.AssetCallback;
 import com.mrleonardos.codecore.api.client.image.ImageLimits;
 import com.mrleonardos.codecore.api.http.HostPolicy;
 import com.mrleonardos.codecore.api.http.HttpConnections;
@@ -52,9 +58,7 @@ public final class ClientArtState {
 
     private static final Logger LOG = LogManager.getLogger(ClientArtState.class);
 
-    private static final long REQUEST_TIMEOUT_MILLIS = 60_000L;
     private static final long RETRY_DELAY_MILLIS = 5_000L;
-    private static final long CACHE_SWEEP_INTERVAL_MILLIS = 300_000L;
     private static final long TEXTURE_KEEP_ALIVE_MILLIS = 5_000L;
     private static final int DECODES_PER_TICK = 2;
 
@@ -67,18 +71,15 @@ public final class ClientArtState {
     private static final AtomicInteger IN_FLIGHT = new AtomicInteger();
 
     private static ExecutorService worker;
-    private static ArtImageCache cache;
     private static Supplier<ArtClientSettings> settings = ArtClientSettings::defaults;
     private static int maxTextureSize;
     private static long textureBytes;
-    private static long nextCacheSweepMillis;
 
     private ClientArtState() {}
 
     public static void initialize(File gameDirectory, Supplier<ArtClientSettings> clientSettings) {
         ImageIO.setUseCache(false);
         settings = clientSettings;
-        cache = new ArtImageCache(new File(new File(gameDirectory, ArtConstants.CLIENT_CACHE_DIR), "cache"));
         worker = Executors.newFixedThreadPool(2, new ThreadFactory() {
 
             private final AtomicInteger counter = new AtomicInteger();
@@ -90,6 +91,24 @@ public final class ClientArtState {
                 return thread;
             }
         });
+        Path legacyCache = new File(new File(gameDirectory, ArtConstants.CLIENT_CACHE_DIR), "cache").toPath();
+        submit(() -> dropLegacyCache(legacyCache));
+    }
+
+    private static void dropLegacyCache(Path legacy) {
+        if (!Files.isDirectory(legacy)) {
+            return;
+        }
+        try (Stream<Path> walked = Files.walk(legacy)) {
+            List<Path> files = walked.sorted(Comparator.reverseOrder())
+                .collect(Collectors.toList());
+            for (Path file : files) {
+                Files.deleteIfExists(file);
+            }
+            LOG.info("Removed the old art cache at {}, files now live in the CodeCore cache", legacy);
+        } catch (IOException stuck) {
+            LOG.warn("Cannot remove the old art cache at {}: {}", legacy, stuck.getMessage());
+        }
     }
 
     public static ArtRegistry registry() {
@@ -112,65 +131,6 @@ public final class ClientArtState {
 
     public static void handleArtRemoved(String name) {
         REGISTRY.remove(name);
-    }
-
-    public static void handleImageChunk(String sha256, int chunkIndex, int chunkCount, byte[] payload) {
-        ImageEntry entry = ENTRIES.get(sha256);
-        if (entry == null) {
-            return;
-        }
-        final ArtDefinition definition = REGISTRY.anyByHash(sha256);
-        if (definition == null) {
-            return;
-        }
-        final byte[] complete;
-        synchronized (entry) {
-            if (entry.buffer == null) {
-                if (chunkIndex != 0) {
-                    return;
-                }
-                entry.buffer = new byte[definition.byteSize()];
-                entry.chunkCount = chunkCount;
-                entry.receivedChunks = 0;
-                entry.receivedBytes = 0;
-            }
-            if (chunkIndex != entry.receivedChunks || chunkCount != entry.chunkCount) {
-                entry.buffer = null;
-                return;
-            }
-            if (entry.receivedBytes + payload.length > entry.buffer.length) {
-                entry.buffer = null;
-                release(entry, ArtImageStatus.FAILED);
-                return;
-            }
-            System.arraycopy(payload, 0, entry.buffer, entry.receivedBytes, payload.length);
-            entry.receivedBytes += payload.length;
-            entry.receivedChunks++;
-            entry.lastProgressMillis = System.currentTimeMillis();
-            if (entry.receivedChunks < entry.chunkCount) {
-                return;
-            }
-            complete = entry.buffer;
-            entry.buffer = null;
-        }
-        submit(() -> acceptDownloadedImage(definition, entry, complete, true));
-    }
-
-    public static void handleImageUnavailable(String sha256, ImageUnavailableReason reason) {
-        ImageEntry entry = ENTRIES.get(sha256);
-        if (entry == null) {
-            return;
-        }
-        synchronized (entry) {
-            entry.buffer = null;
-        }
-        LOG.warn("Server cannot deliver art image {}: {}", sha256.substring(0, 8), reason);
-        if (reason.isRetryable()) {
-            entry.retryAfterMillis = System.currentTimeMillis() + RETRY_DELAY_MILLIS;
-            release(entry, ArtImageStatus.ABSENT);
-        } else {
-            release(entry, ArtImageStatus.FAILED);
-        }
     }
 
     public static void handleDisconnect() {
@@ -230,7 +190,9 @@ public final class ClientArtState {
             return 0.5F + 0.5F * texture.uploadProgress();
         }
         ImageEntry entry = ENTRIES.get(definition.sha256());
-        return entry == null ? 0.0F : 0.5F * entry.downloadProgress();
+        return entry == null ? 0.0F
+            : 0.5F * ClientApi.assets()
+                .progress(definition.sha256());
     }
 
     public static void tick() {
@@ -251,9 +213,7 @@ public final class ClientArtState {
         advanceUploads();
         startDemandedLoads();
         long now = System.currentTimeMillis();
-        expireStalledRequests(now);
         enforceTextureBudget(now);
-        sweepDiskCache(now);
     }
 
     private static void advanceUploads() {
@@ -320,18 +280,14 @@ public final class ClientArtState {
                 return;
             }
             entry.status = ArtImageStatus.PENDING;
-            entry.lastProgressMillis = now;
         }
         IN_FLIGHT.incrementAndGet();
         submit(() -> beginLoad(definition, entry));
     }
 
     private static void beginLoad(ArtDefinition definition, ImageEntry entry) {
-        byte[] cached = cache.read(
-            definition.sha256(),
-            definition.format(),
-            settings.get()
-                .maxAcceptedImageBytes());
+        byte[] cached = ClientApi.assets()
+            .cached(definition.sha256());
         if (cached != null) {
             acceptDownloadedImage(definition, entry, cached, false);
             return;
@@ -343,9 +299,31 @@ public final class ClientArtState {
                 return;
             }
         }
-        entry.lastProgressMillis = System.currentTimeMillis();
-        ArtPackets.channel()
-            .toServer(new RequestImagePacket(definition.sha256()));
+        CodeApi.scheduler()
+            .onClientThread(
+                () -> ClientApi.assets()
+                    .fetch(definition.sha256(), new AssetCallback() {
+
+                        @Override
+                        public void ready(byte[] data) {
+                            submit(() -> acceptDownloadedImage(definition, entry, data, false));
+                        }
+
+                        @Override
+                        public void failed(AssetFailure reason) {
+                            deliveryFailed(definition, entry, reason);
+                        }
+                    }));
+    }
+
+    private static void deliveryFailed(ArtDefinition definition, ImageEntry entry, AssetFailure reason) {
+        LOG.warn("Art image '{}' is not delivered: {}", definition.name(), reason);
+        if (reason == AssetFailure.CORRUPT) {
+            release(entry, ArtImageStatus.FAILED);
+            return;
+        }
+        entry.retryAfterMillis = System.currentTimeMillis() + RETRY_DELAY_MILLIS;
+        release(entry, ArtImageStatus.ABSENT);
     }
 
     /**
@@ -388,7 +366,12 @@ public final class ClientArtState {
             return;
         }
         if (storeInCache) {
-            cache.write(definition.sha256(), definition.format(), data);
+            try {
+                ClientApi.assets()
+                    .keep(data);
+            } catch (IOException unwritable) {
+                LOG.warn("Art image '{}' is not cached: {}", definition.name(), unwritable.getMessage());
+            }
         }
         ArtTexture texture;
         try {
@@ -462,17 +445,6 @@ public final class ClientArtState {
         release(entry, ArtImageStatus.READY);
     }
 
-    private static void expireStalledRequests(long now) {
-        for (ImageEntry entry : ENTRIES.values()) {
-            if (entry.status == ArtImageStatus.PENDING && now - entry.lastProgressMillis > REQUEST_TIMEOUT_MILLIS) {
-                synchronized (entry) {
-                    entry.buffer = null;
-                }
-                release(entry, ArtImageStatus.ABSENT);
-            }
-        }
-    }
-
     private static void enforceTextureBudget(long now) {
         long budget = settings.get()
             .textureBudgetBytes();
@@ -508,17 +480,6 @@ public final class ClientArtState {
                 entry.status = ArtImageStatus.ABSENT;
             }
         }
-    }
-
-    private static void sweepDiskCache(long now) {
-        if (now < nextCacheSweepMillis || worker == null) {
-            return;
-        }
-        nextCacheSweepMillis = now + CACHE_SWEEP_INTERVAL_MILLIS;
-        submit(
-            () -> cache.enforceBudget(
-                settings.get()
-                    .diskCacheBudgetBytes()));
     }
 
     private static ImageEntry entryFor(String sha256) {
@@ -559,18 +520,7 @@ public final class ClientArtState {
     private static final class ImageEntry {
 
         private volatile ArtImageStatus status = ArtImageStatus.ABSENT;
-        private volatile long lastProgressMillis;
         private volatile long retryAfterMillis;
-        private volatile int chunkCount;
-        private volatile int receivedChunks;
-
-        private byte[] buffer;
-        private int receivedBytes;
-
-        private float downloadProgress() {
-            int total = chunkCount;
-            return total <= 0 ? 0.0F : Math.min(1.0F, (float) receivedChunks / total);
-        }
     }
 
     private static final class Demand {

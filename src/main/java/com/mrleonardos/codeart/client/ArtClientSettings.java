@@ -23,8 +23,6 @@ public final class ArtClientSettings {
 
     public static final int MIN_ACCEPTED_MB = 1;
     public static final int MAX_ACCEPTED_MB = ArtDefinition.HARD_MAX_BYTES / (1024 * 1024);
-    public static final int MIN_CACHE_MB = 16;
-    public static final int MAX_CACHE_MB = 16_384;
     public static final int MIN_TEXTURE_MB = 16;
     public static final int MAX_TEXTURE_MB = 4096;
     public static final int MIN_REQUESTS = 1;
@@ -41,9 +39,6 @@ public final class ArtClientSettings {
     @Comment({ "Наибольшая сторона картинки в пикселях, которую клиент берётся разбирать.",
         "Злонамеренный манифест с гигантской стороной отвергается до скачивания и до выделения памяти." })
     public int maxPixelsPerSide = 8192;
-
-    @Comment("Место на диске под локальный кэш полных картинок, в мегабайтах. Давние файлы вытесняются.")
-    public int diskCacheBudgetMegabytes = 512;
 
     @Comment({ "Память под разобранные текстуры артов, в мегабайтах.",
         "Свыше потолка самые давние выгружаются и грузятся заново по надобности." })
@@ -80,10 +75,6 @@ public final class ArtClientSettings {
 
     public int maxAcceptedImageBytes() {
         return clamp(maxAcceptedImageMegabytes, MIN_ACCEPTED_MB, MAX_ACCEPTED_MB) * BYTES_PER_MEGABYTE;
-    }
-
-    public long diskCacheBudgetBytes() {
-        return (long) clamp(diskCacheBudgetMegabytes, MIN_CACHE_MB, MAX_CACHE_MB) * BYTES_PER_MEGABYTE;
     }
 
     public long textureBudgetBytes() {

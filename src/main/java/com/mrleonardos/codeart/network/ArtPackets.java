@@ -7,10 +7,7 @@ import com.mrleonardos.codeart.ArtConstants;
 import com.mrleonardos.codeart.api.ArtDefinition;
 import com.mrleonardos.codeart.api.ArtEntry;
 import com.mrleonardos.codeart.api.ArtStore;
-import com.mrleonardos.codeart.network.c2s.RequestImagePacket;
 import com.mrleonardos.codeart.network.s2c.ArtUpdatePacket;
-import com.mrleonardos.codeart.network.s2c.ImageChunkPacket;
-import com.mrleonardos.codeart.network.s2c.ImageUnavailablePacket;
 import com.mrleonardos.codeart.network.s2c.ManifestPacket;
 import com.mrleonardos.codecore.api.CodeApi;
 import com.mrleonardos.codecore.api.actor.PlayerRef;
@@ -39,9 +36,6 @@ public final class ArtPackets {
 
         channel.register(ManifestPacket.class, PacketSide.CLIENT_BOUND);
         channel.register(ArtUpdatePacket.class, PacketSide.CLIENT_BOUND);
-        channel.register(ImageChunkPacket.class, PacketSide.CLIENT_BOUND);
-        channel.register(ImageUnavailablePacket.class, PacketSide.CLIENT_BOUND);
-        channel.register(RequestImagePacket.class, PacketSide.SERVER_BOUND);
     }
 
     /** Канал мода. Доступен после {@link #register()}. */
