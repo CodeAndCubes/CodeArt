@@ -31,9 +31,11 @@ class ArtStoreAssetSourceTest {
     @DisplayName("доставке видны только готовые арты, с хэшем и размером из определения")
     void onlyReadyArtsArePublished() throws IOException {
         ArtDefinition poster = new ArtDefinition("poster", 2, 1, ArtFormat.PNG, HASH, IMAGE.length, 32, 16, 1, null);
-        AtomicReference<ArtStore> store = new AtomicReference<>(new FakeStore(Arrays.asList(
-            ArtEntry.ready(ArtRecord.of("poster", 2, 1, "poster.png"), poster, Paths.get("poster.png")),
-            ArtEntry.failed(ArtRecord.of("broken", 1, 1, "broken.png"), "no such file"))));
+        AtomicReference<ArtStore> store = new AtomicReference<>(
+            new FakeStore(
+                Arrays.asList(
+                    ArtEntry.ready(ArtRecord.of("poster", 2, 1, "poster.png"), poster, Paths.get("poster.png")),
+                    ArtEntry.failed(ArtRecord.of("broken", 1, 1, "broken.png"), "no such file"))));
         ArtStoreAssetSource source = new ArtStoreAssetSource(store::get);
 
         assertEquals(Arrays.asList(AssetRef.of("poster", HASH, IMAGE.length)), source.assets());
@@ -45,8 +47,9 @@ class ArtStoreAssetSourceTest {
     void missingStoreMeansNothing() {
         ArtStoreAssetSource source = new ArtStoreAssetSource(() -> null);
 
-        assertTrue(source.assets()
-            .isEmpty());
+        assertTrue(
+            source.assets()
+                .isEmpty());
         assertThrows(IOException.class, () -> source.read(HASH));
     }
 
